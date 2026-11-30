@@ -849,8 +849,27 @@ function decodeCompactState(bytes) {
   if (cursor.index !== bytes.length) throw new Error("Invalid compact share link");
   return packed;
 }
+async function encodeCompressedHash(format, compression, json) {
+  const stream = new Blob([json])
+    .stream()
+    .pipeThrough(new CompressionStream(compression));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  return `${format}${bytesToBase64Url(bytes)}`;
+}
 async function encodeShareHash() {
-  return `b${bytesToBase64Url(compactStateBytes())}`;
+  const compact = `b${bytesToBase64Url(compactStateBytes())}`;
+  if (!("CompressionStream" in window)) return compact;
+  const json = JSON.stringify(packedState()),
+    candidates = [compact];
+  try {
+    candidates.push(await encodeCompressedHash("d", "deflate", json));
+  } catch (e) {}
+  try {
+    candidates.push(await encodeCompressedHash("z", "gzip", json));
+  } catch (e) {}
+  return candidates.reduce((shortest, candidate) =>
+    candidate.length < shortest.length ? candidate : shortest,
+  );
 }
 function updateShareHash() {
   const revision = ++hashRevision;
@@ -990,12 +1009,16 @@ async function loadHash() {
     const value = location.hash.slice(1);
     if (value[0] === "b")
       return loadState(decodeCompactState(base64UrlToBytes(value.slice(1))));
-    let bytes = base64UrlToBytes(value[0] === "z" ? value.slice(1) : value);
-    if (value[0] === "z") {
+    let bytes = base64UrlToBytes(
+      value[0] === "z" || value[0] === "d" ? value.slice(1) : value,
+    );
+    if (value[0] === "z" || value[0] === "d") {
       if (!("DecompressionStream" in window)) return false;
       const stream = new Blob([bytes])
         .stream()
-        .pipeThrough(new DecompressionStream("gzip"));
+        .pipeThrough(
+          new DecompressionStream(value[0] === "d" ? "deflate" : "gzip"),
+        );
       bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     }
     return loadState(JSON.parse(new TextDecoder().decode(bytes)));
