@@ -759,23 +759,98 @@ function base64UrlToBytes(value) {
   const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
-function encodeState() {
-  return bytesToBase64Url(
-    new TextEncoder().encode(JSON.stringify(packedState())),
-  );
+function encodeVarint(value, bytes) {
+  let number = Math.max(0, Math.floor(Number(value) || 0));
+  while (number >= 128) {
+    bytes.push((number % 128) | 128);
+    number = Math.floor(number / 128);
+  }
+  bytes.push(number);
+}
+function decodeVarint(bytes, cursor) {
+  let value = 0,
+    multiplier = 1;
+  while (cursor.index < bytes.length && multiplier <= Number.MAX_SAFE_INTEGER) {
+    const byte = bytes[cursor.index++];
+    value += (byte & 127) * multiplier;
+    if (!(byte & 128)) return value;
+    multiplier *= 128;
+  }
+  throw new Error("Invalid compact share link");
+}
+function encodeSigned(value, bytes) {
+  const number = Math.trunc(Number(value) || 0);
+  encodeVarint(number < 0 ? -number * 2 - 1 : number * 2, bytes);
+}
+function decodeSigned(bytes, cursor) {
+  const value = decodeVarint(bytes, cursor);
+  return value % 2 ? -(value + 1) / 2 : value / 2;
+}
+function compactStateBytes() {
+  const bytes = [1],
+    equipped = slots
+      .map((slot, index) => (gear[slot]?.id ? 1 << index : 0))
+      .reduce((mask, bit) => mask | bit, 0);
+  encodeVarint(equipped, bytes);
+  slots.forEach((slot, index) => {
+    const item = gear[slot];
+    if (!(equipped & (1 << index))) return;
+    encodeVarint(item.id, bytes);
+    const scrolls = (item.scrolls || []).filter(
+      (entry) => Number(entry?.id) > 0 && Number(entry?.count) > 0,
+    );
+    encodeVarint(scrolls.length, bytes);
+    scrolls.forEach((entry) => {
+      encodeVarint(entry.id, bytes);
+      encodeVarint(entry.count, bytes);
+    });
+    encodeVarint(item.failedScrolls, bytes);
+    const baseStats = Object.entries(item.baseStats || {})
+      .map(([key, value]) => [statKeys.indexOf(statByOsmsKey[key]), value])
+      .filter(([index, value]) => index >= 0 && Number.isFinite(Number(value)));
+    encodeVarint(baseStats.length, bytes);
+    baseStats.forEach(([index, value]) => {
+      encodeVarint(index, bytes);
+      encodeSigned(value, bytes);
+    });
+  });
+  return Uint8Array.from(bytes);
+}
+function decodeCompactState(bytes) {
+  if (bytes[0] !== 1) throw new Error("Unsupported compact share link");
+  const cursor = { index: 1 },
+    mask = decodeVarint(bytes, cursor),
+    slotKeys = ["h", "e", "t", "b", "o", "c", "g", "s", "w", "d", "p"],
+    packed = { v: 7, g: {} };
+  if (mask > (1 << slotKeys.length) - 1) throw new Error("Invalid compact share link");
+  slots.forEach((slot, index) => {
+    if (!(mask & (1 << index))) return;
+    const itemId = decodeVarint(bytes, cursor),
+      scrolls = [],
+      scrollCount = decodeVarint(bytes, cursor);
+    if (!itemId || scrollCount > 100) throw new Error("Invalid compact share link");
+    for (let i = 0; i < scrollCount; i += 1)
+      scrolls.push([
+        decodeVarint(bytes, cursor),
+        decodeVarint(bytes, cursor),
+      ]);
+    const failedScrolls = decodeVarint(bytes, cursor),
+      baseStats = [],
+      baseStatCount = decodeVarint(bytes, cursor);
+    if (baseStatCount > statKeys.length) throw new Error("Invalid compact share link");
+    for (let i = 0; i < baseStatCount; i += 1) {
+      const statIndex = decodeVarint(bytes, cursor);
+      if (statIndex >= statKeys.length)
+        throw new Error("Invalid compact share link");
+      baseStats.push([statIndex, decodeSigned(bytes, cursor)]);
+    }
+    packed.g[slotKeys[index]] = [itemId, scrolls, failedScrolls, baseStats];
+  });
+  if (cursor.index !== bytes.length) throw new Error("Invalid compact share link");
+  return packed;
 }
 async function encodeShareHash() {
-  const json = JSON.stringify(packedState());
-  if (!("CompressionStream" in window)) return encodeState();
-  try {
-    const stream = new Blob([json])
-      .stream()
-      .pipeThrough(new CompressionStream("gzip"));
-    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
-    return `z${bytesToBase64Url(bytes)}`;
-  } catch (e) {
-    return encodeState();
-  }
+  return `b${bytesToBase64Url(compactStateBytes())}`;
 }
 function updateShareHash() {
   const revision = ++hashRevision;
@@ -913,6 +988,8 @@ async function loadHash() {
   if (!location.hash) return false;
   try {
     const value = location.hash.slice(1);
+    if (value[0] === "b")
+      return loadState(decodeCompactState(base64UrlToBytes(value.slice(1))));
     let bytes = base64UrlToBytes(value[0] === "z" ? value.slice(1) : value);
     if (value[0] === "z") {
       if (!("DecompressionStream" in window)) return false;
