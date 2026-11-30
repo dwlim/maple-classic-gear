@@ -122,6 +122,11 @@ let catalog = [],
   scrollCatalog = [],
   scrollById = new Map(),
   scrollByFamily = new Map(),
+  catalogByIndex = [],
+  catalogIndexById = new Map(),
+  scrollByIndex = [],
+  scrollIndexById = new Map(),
+  shareCatalogSignature = 0,
   selectedCatalogItem = null,
   draftScrollCounts = {},
   draftFailedScrollCount = 0,
@@ -786,6 +791,121 @@ function decodeSigned(bytes, cursor) {
   const value = decodeVarint(bytes, cursor);
   return value % 2 ? -(value + 1) / 2 : value / 2;
 }
+function bitWidth(count) {
+  return Math.max(1, Math.ceil(Math.log2(Math.max(1, count))));
+}
+function writeBits(bytes, cursor, value, width) {
+  let number = Math.max(0, Math.floor(Number(value) || 0));
+  for (let index = 0; index < width; index += 1) {
+    cursor.value |= (number & 1) << cursor.bits;
+    number = Math.floor(number / 2);
+    cursor.bits += 1;
+    if (cursor.bits === 8) {
+      bytes.push(cursor.value);
+      cursor.value = 0;
+      cursor.bits = 0;
+    }
+  }
+}
+function finishBits(bytes, cursor) {
+  if (cursor.bits) bytes.push(cursor.value);
+  return Uint8Array.from(bytes);
+}
+function readBits(bytes, cursor, width) {
+  let value = 0,
+    multiplier = 1;
+  for (let index = 0; index < width; index += 1) {
+    if (cursor.index >= bytes.length) throw new Error("Invalid indexed share link");
+    value += ((bytes[cursor.index] >> cursor.bits) & 1) * multiplier;
+    multiplier *= 2;
+    cursor.bits += 1;
+    if (cursor.bits === 8) {
+      cursor.index += 1;
+      cursor.bits = 0;
+    }
+  }
+  return value;
+}
+function indexedStateBytes() {
+  if (!catalogReady || !catalogByIndex.length || !scrollByIndex.length) return null;
+  const itemBits = bitWidth(catalogByIndex.length),
+    scrollBits = bitWidth(scrollByIndex.length),
+    bytes = [1, shareCatalogSignature & 255, (shareCatalogSignature >>> 8) & 255],
+    cursor = { value: 0, bits: 0 };
+  writeBits(
+    bytes,
+    cursor,
+    slots.reduce((mask, slot, index) => mask | (gear[slot]?.id ? 1 << index : 0), 0),
+    slots.length,
+  );
+  for (const slot of slots) {
+    const item = gear[slot];
+    if (!item?.id) continue;
+    const itemIndex = catalogIndexById.get(Number(item.id));
+    if (itemIndex === undefined) return null;
+    writeBits(bytes, cursor, itemIndex, itemBits);
+    const scrolls = (item.scrolls || []).filter(
+      (entry) => Number(entry?.id) > 0 && Number(entry?.count) > 0,
+    );
+    if (scrolls.length > 7 || Number(item.failedScrolls) > 7) return null;
+    writeBits(bytes, cursor, scrolls.length, 3);
+    for (const entry of scrolls) {
+      const scrollIndex = scrollIndexById.get(Number(entry.id)),
+        count = Math.floor(Number(entry.count) || 0);
+      if (scrollIndex === undefined || count < 1 || count > 7) return null;
+      writeBits(bytes, cursor, scrollIndex, scrollBits);
+      writeBits(bytes, cursor, count, 3);
+    }
+    writeBits(bytes, cursor, Math.max(0, Math.floor(Number(item.failedScrolls) || 0)), 3);
+    const baseStats = Object.entries(item.baseStats || {})
+      .map(([key, value]) => [statKeys.indexOf(statByOsmsKey[key]), Number(value)])
+      .filter(([index, value]) => index >= 0 && Number.isFinite(value));
+    if (baseStats.length > 15 || baseStats.some(([, value]) => value < 0 || value > 1023)) return null;
+    writeBits(bytes, cursor, baseStats.length, 4);
+    baseStats.forEach(([index, value]) => {
+      writeBits(bytes, cursor, index, 4);
+      writeBits(bytes, cursor, value, 10);
+    });
+  }
+  return finishBits(bytes, cursor);
+}
+function decodeIndexedState(bytes) {
+  if (bytes[0] !== 1 || bytes.length < 3) throw new Error("Unsupported indexed share link");
+  const signature = bytes[1] | (bytes[2] << 8);
+  if ((shareCatalogSignature & 65535) !== signature)
+    throw new Error("Indexed share catalog mismatch");
+  const itemBits = bitWidth(catalogByIndex.length),
+    scrollBits = bitWidth(scrollByIndex.length),
+    cursor = { index: 3, bits: 0 },
+    mask = readBits(bytes, cursor, slots.length),
+    packed = { v: 7, g: {} },
+    slotKeys = ["h", "e", "t", "b", "o", "c", "g", "s", "w", "d", "p"];
+  slots.forEach((slot, index) => {
+    if (!(mask & (1 << index))) return;
+    const itemIndex = readBits(bytes, cursor, itemBits),
+      item = catalogByIndex[itemIndex],
+      scrolls = [],
+      scrollCount = readBits(bytes, cursor, 3);
+    if (!item || scrollCount > 7) throw new Error("Invalid indexed share link");
+    for (let count = 0; count < scrollCount; count += 1) {
+      const scroll = scrollByIndex[readBits(bytes, cursor, scrollBits)],
+        amount = readBits(bytes, cursor, 3);
+      if (!scroll || !amount) throw new Error("Invalid indexed share link");
+      scrolls.push([Number(scroll.id), amount]);
+    }
+    const failedScrolls = readBits(bytes, cursor, 3),
+      baseStats = [],
+      baseStatCount = readBits(bytes, cursor, 4);
+    if (baseStatCount > statKeys.length) throw new Error("Invalid indexed share link");
+    for (let count = 0; count < baseStatCount; count += 1) {
+      const statIndex = readBits(bytes, cursor, 4);
+      if (statIndex >= statKeys.length) throw new Error("Invalid indexed share link");
+      baseStats.push([statIndex, readBits(bytes, cursor, 10)]);
+    }
+    packed.g[slotKeys[index]] = [Number(item.id), scrolls, failedScrolls, baseStats];
+  });
+  return packed;
+}
 function compactStateBytes() {
   const bytes = [1],
     equipped = slots
@@ -857,10 +977,12 @@ async function encodeCompressedHash(format, compression, json) {
   return `${format}${bytesToBase64Url(bytes)}`;
 }
 async function encodeShareHash() {
-  const compact = `b${bytesToBase64Url(compactStateBytes())}`;
-  if (!("CompressionStream" in window)) return compact;
+  const indexedBytes = indexedStateBytes(),
+    indexed = indexedBytes ? `i${bytesToBase64Url(indexedBytes)}` : null,
+    compact = `b${bytesToBase64Url(compactStateBytes())}`;
+  if (!("CompressionStream" in window)) return indexed || compact;
   const json = JSON.stringify(packedState()),
-    candidates = [compact];
+    candidates = indexed ? [indexed, compact] : [compact];
   try {
     candidates.push(await encodeCompressedHash("d", "deflate", json));
   } catch (e) {}
@@ -1007,6 +1129,8 @@ async function loadHash() {
   if (!location.hash) return false;
   try {
     const value = location.hash.slice(1);
+    if (value[0] === "i")
+      return loadState(decodeIndexedState(base64UrlToBytes(value.slice(1))));
     if (value[0] === "b")
       return loadState(decodeCompactState(base64UrlToBytes(value.slice(1))));
     let bytes = base64UrlToBytes(
@@ -1353,6 +1477,25 @@ function installCatalog(data) {
     if (!scrollByFamily.has(key)) scrollByFamily.set(key, item);
   });
   scrollCatalog = [...scrollByFamily.values()];
+  catalogByIndex = [...catalogById.values()].sort((a, b) => a.id - b.id);
+  catalogIndexById = new Map(
+    catalogByIndex.map((item, index) => [Number(item.id), index]),
+  );
+  scrollByIndex = [...scrollCatalog].sort((a, b) =>
+    scrollFamilyKey(a).localeCompare(scrollFamilyKey(b)),
+  );
+  scrollIndexById = new Map(
+    scrollByIndex.map((item, index) => [Number(item.id), index]),
+  );
+  let signature = 2166136261;
+  [...catalogByIndex, ...scrollByIndex].forEach((item) => {
+    const value = `${item.id}:${scrollFamilyKey(item)};`;
+    for (let index = 0; index < value.length; index += 1) {
+      signature ^= value.charCodeAt(index);
+      signature = Math.imul(signature, 16777619);
+    }
+  });
+  shareCatalogSignature = signature >>> 0;
   catalogReady = true;
 }
 function readCachedCatalog() {

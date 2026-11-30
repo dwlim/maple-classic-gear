@@ -18,7 +18,7 @@ Image export uses the locally bundled `html-to-image` v1.11.11 library under the
 
 ## Sharing and privacy
 
-The site has no account system or server database. Loadouts and the last successfully fetched OSMS catalog are saved in the current browser's local storage; loadouts are also encoded in the URL fragment. New share links automatically choose the shortest supported format: compact binary, deflate, or gzip. Older JSON and gzip link formats remain readable. The URL fragment is not sent to GitHub Pages in an HTTP request. Anyone with the link can view its loadout data. The browser requests the public OSMS item catalog at startup; the loadout is not sent with that request.
+The site has no account system or server database. Loadouts and the last successfully fetched OSMS catalog are saved in the current browser's local storage; loadouts are also encoded in the URL fragment. New share links automatically choose the shortest supported format: a catalog-indexed bit-packed binary format, compact binary, deflate, or gzip. The indexed format is checked against the catalog fingerprint before loading; older JSON and gzip link formats remain readable. The URL fragment is not sent to GitHub Pages in an HTTP request. Anyone with the link can view its loadout data. The browser requests the public OSMS item catalog at startup; the loadout is not sent with that request.
 
 ## Project files
 
