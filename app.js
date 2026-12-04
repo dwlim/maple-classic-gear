@@ -209,7 +209,7 @@ function baseStat(item, k) {
 }
 function baseStatBounds(item, key) {
   const clean = Number(item?.stats?.[key]) || 0,
-    variance = clean < 10 ? 1 : 5;
+    variance = Math.min(5, Math.floor(Math.max(0, clean) / 10) + 1);
   return [Math.max(0, clean - variance), clean + variance];
 }
 function weaponScrollType(item) {
@@ -531,7 +531,7 @@ function renderBaseStatEditor(item) {
     })
     .filter(Boolean)
     .join("");
-  panel.innerHTML = `<h3>Item base stats</h3><p class="base-stat-note">Adjust this copy's clean, unscrolled stats. Values under 10 can vary by ±1; values 10 or higher by ±5. Stats cannot go below zero. “Clean” shows the OSMS catalog value.</p>${fields || '<p class="base-stat-note">No editable stats are listed for this item.</p>'}`;
+  panel.innerHTML = `<h3>Item base stats</h3><p class="base-stat-note">Adjust this copy's clean, unscrolled stats. Base values gain one point of variance per 10 points: 0–9 can vary by ±1, 10–19 by ±2, through ±5 at 40 and above. Stats cannot go below zero. “Clean” shows the OSMS catalog value.</p>${fields || '<p class="base-stat-note">No editable stats are listed for this item.</p>'}`;
 }
 function setBaseStat(key, value) {
   if (
