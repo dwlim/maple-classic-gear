@@ -1,0 +1,181 @@
+const MONSTERS_URL = "https://osmsdataexplorer.com/data/api/v1/monsters.json";
+const LOADOUT_KEY = "maple-gearbook-v1";
+const CATALOG_KEY = "maple-gearbook-osms-cache-v1";
+
+const profiles = {
+  warrior: {
+    label: "Warrior", primary: "STR", secondary: "DEX", attack: "WATK", defaultAttack: 50,
+    skills: { powerStrike: ["Power Strike", 2.6], slashBlast: ["Slash Blast", 2.6] }, defaultSkill: "powerStrike"
+  },
+  bowman: {
+    label: "Bowman", primary: "DEX", secondary: "STR", attack: "WATK", defaultAttack: 50,
+    skills: { arrowBlow: ["Arrow Blow", 2.4], arrowBomb: ["Arrow Bomb", 2.6] }, defaultSkill: "arrowBlow"
+  },
+  thief: {
+    label: "Thief", primary: "LUK", secondary: "DEX", attack: "WATK", defaultAttack: 50,
+    skills: { luckySeven: ["Lucky Seven", 2.8], savageBlow: ["Savage Blow", 4.5] }, defaultSkill: "luckySeven"
+  },
+  mage: {
+    label: "Mage", primary: "INT", secondary: "LUK", attack: "MATK", defaultAttack: 50,
+    skills: { magicClaw: ["Magic Claw", 2], holyArrow: ["Holy Arrow", 2.6], fireArrow: ["Fire Arrow", 2.6], coldBeam: ["Cold Beam", 2.6] }, defaultSkill: "magicClaw"
+  }
+};
+
+const $ = (id) => document.getElementById(id);
+const classInput = $("classInput");
+const skillInput = $("skillInput");
+const levelInput = $("levelInput");
+const primaryInput = $("primaryInput");
+const secondaryInput = $("secondaryInput");
+const masteryInput = $("masteryInput");
+const attackInput = $("attackInput");
+const searchInput = $("monsterSearch");
+let monsters = [];
+let loadout = { STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0 };
+
+function number(value, fallback = 0) {
+  const result = Number(value);
+  return Number.isFinite(result) ? result : fallback;
+}
+
+function statValue(stats, key) {
+  return number(stats?.[key]);
+}
+
+function sourceStats(item, catalogItems) {
+  const source = catalogItems.find((candidate) => String(candidate.id) === String(item.id));
+  const stats = { ...(source?.stats || {}), ...(item.baseStats || {}) };
+  if (Array.isArray(item.scrolls)) {
+    item.scrolls.forEach((entry) => {
+      const scroll = catalogItems.find((candidate) => String(candidate.id) === String(entry?.id));
+      const count = number(entry?.count);
+      if (scroll?.scroll?.stats) Object.entries(scroll.scroll.stats).forEach(([key, value]) => { stats[key] = statValue(stats, key) + count * number(value); });
+    });
+  }
+  return stats;
+}
+
+function readLoadout() {
+  loadout = { STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOADOUT_KEY) || "null");
+    const cache = JSON.parse(localStorage.getItem(CATALOG_KEY) || "null");
+    const items = Array.isArray(cache?.items) ? cache.items : [];
+    const slots = saved?.g || {};
+    Object.values(slots).forEach((entry) => {
+      if (!entry?.id) return;
+      const stats = sourceStats(entry, items);
+      ["STR", "DEX", "INT", "LUK", "WATK", "MATK"].forEach((key) => { loadout[key] += statValue(stats, `inc${key}`); });
+    });
+      const equipped = Object.keys(slots).filter((slot) => slots[slot]?.id && /weapon/i.test(slot));
+    if (equipped.length === 0) {
+      // Older saved states may use a generic equipment slot name.
+      const weapon = Object.values(slots).find((entry) => /weapon|bow|claw|dagger|spear|staff|wand/i.test(entry?.name || ""));
+      if (weapon) loadout.WATK += statValue(sourceStats(weapon, items), "incWATK");
+    }
+  } catch (error) {
+    console.warn("Could not read saved loadout", error);
+  }
+  const total = loadout.STR + loadout.DEX + loadout.INT + loadout.LUK + loadout.WATK + loadout.MATK;
+  $("loadoutStatus").textContent = total
+    ? `Saved loadout bonuses: +${loadout.STR} STR · +${loadout.DEX} DEX · +${loadout.INT} INT · +${loadout.LUK} LUK · +${loadout.WATK} WATK · +${loadout.MATK} MATK`
+    : "No saved loadout bonuses found. Enter your character totals below.";
+  updateInputs();
+}
+
+function updateSkillOptions() {
+  const profile = profiles[classInput.value];
+  skillInput.innerHTML = Object.entries(profile.skills).map(([value, [label]]) => `<option value="${value}">${label}</option>`).join("");
+  skillInput.value = profile.defaultSkill;
+  attackInput.value = number(attackInput.value, profile.defaultAttack) || profile.defaultAttack;
+  attackInput.previousElementSibling.textContent = profile.attack === "MATK" ? "Magic attack" : "Weapon attack";
+  attackInput.dataset.stat = profile.attack;
+  updateInputs();
+  render();
+}
+
+function updateInputs() {
+  const profile = profiles[classInput.value];
+  const primaryBonus = loadout[profile.primary];
+  const secondaryBonus = loadout[profile.secondary];
+  if (!primaryInput.dataset.edited) primaryInput.value = 100 + primaryBonus;
+  if (!secondaryInput.dataset.edited) secondaryInput.value = 40 + secondaryBonus;
+  if (!attackInput.dataset.edited) attackInput.value = number(loadout[profile.attack], 0) || profile.defaultAttack;
+}
+
+function damageRange() {
+  const profile = profiles[classInput.value];
+  const [, multiplier] = profile.skills[skillInput.value] || ["", 1];
+  const primary = number(primaryInput.value);
+  const secondary = number(secondaryInput.value);
+  const attack = number(attackInput.value, profile.defaultAttack);
+  const mastery = Math.min(100, Math.max(0, number(masteryInput.value, 60))) / 100;
+  const low = ((primary * mastery + secondary) * attack / 100) * multiplier;
+  const high = ((primary + secondary) * attack / 100) * multiplier;
+  return { min: Math.max(1, Math.floor(low)), max: Math.max(1, Math.ceil(high)) };
+}
+
+function monsterStats(monster) {
+  const stats = monster.stats || {};
+  return { hp: number(monster.hp), defense: number(stats.PDDamage ?? stats.PDefense ?? stats.PDef) };
+}
+
+function hitInfo(monster) {
+  const { hp, defense } = monsterStats(monster);
+  const range = damageRange();
+  const min = Math.max(1, range.min - defense);
+  const max = Math.max(1, range.max - defense);
+  const safeHits = Math.max(1, Math.ceil(hp / min));
+  const optimisticHits = Math.max(1, Math.ceil(hp / max));
+  return { hp, defense, min, max, safeHits, optimisticHits };
+}
+
+function hitLabel(info) {
+  if (info.safeHits === 1) return ["1 shot", "one"];
+  if (info.safeHits === 2) return ["2 shots", "two"];
+  if (info.optimisticHits < info.safeHits) return [`${info.optimisticHits}–${info.safeHits}`, "many"];
+  return [`${info.safeHits} shots`, "many"];
+}
+
+function render() {
+  const query = searchInput.value.trim().toLowerCase();
+  const visible = monsters.filter((monster) => String(monster.name || "").toLowerCase().includes(query)).sort((a, b) => hitInfo(a).safeHits - hitInfo(b).safeHits || number(a.hp) - number(b.hp) || String(a.name).localeCompare(String(b.name)));
+  let one = 0; let two = 0;
+  const rows = visible.map((monster) => {
+    const info = hitInfo(monster);
+    const [label, kind] = hitLabel(info);
+    if (info.safeHits === 1) one += 1;
+    if (info.safeHits <= 2) two += 1;
+    return `<tr><td class="monster-name">${monster.name || "Unknown"}<small>${monster.id ?? ""}</small></td><td>${monster.level ?? "—"}</td><td>${info.hp.toLocaleString()}</td><td>${info.defense.toLocaleString()}</td><td>${info.min.toLocaleString()}–${info.max.toLocaleString()}</td><td><span class="hit-badge ${kind}">${label}</span></td></tr>`;
+  }).join("");
+  $("monsterRows").innerHTML = rows || `<tr><td colspan="6" class="empty">No monsters match this search.</td></tr>`;
+  $("oneShotCount").textContent = one.toLocaleString();
+  $("twoShotCount").textContent = two.toLocaleString();
+  const range = damageRange();
+  $("damageRange").textContent = `${range.min.toLocaleString()}–${range.max.toLocaleString()}`;
+  $("monsterCount").textContent = `${visible.length.toLocaleString()} monsters shown · conservative hits use the low end of your damage range`;
+}
+
+async function loadMonsters() {
+  try {
+    const response = await fetch(MONSTERS_URL);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const list = Array.isArray(data) ? data : (data.monsters || data.data || []);
+    monsters = list.filter((monster) => number(monster.hp) > 0).sort((a, b) => number(a.level) - number(b.level) || String(a.name).localeCompare(String(b.name)));
+    render();
+  } catch (error) {
+    $("monsterRows").innerHTML = `<tr><td colspan="6" class="empty empty-error">Monster data could not be loaded. Refresh to try again.</td></tr>`;
+    $("monsterCount").textContent = error.message;
+  }
+}
+
+[classInput, skillInput, levelInput, primaryInput, secondaryInput, masteryInput, attackInput].forEach((input) => {
+  input.addEventListener("input", () => { if (input !== classInput && input !== skillInput) input.dataset.edited = "true"; render(); });
+  input.addEventListener("change", () => { if (input === classInput) updateSkillOptions(); else render(); });
+});
+searchInput.addEventListener("input", render);
+$("refreshLoadout").addEventListener("click", () => { Object.values({ primaryInput, secondaryInput, attackInput }).forEach((input) => { delete input.dataset.edited; }); readLoadout(); render(); });
+readLoadout();
+updateSkillOptions();
+loadMonsters();

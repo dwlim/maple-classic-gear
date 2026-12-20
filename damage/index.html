@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f6f1" />
+    <meta name="description" content="Estimate MapleStory Classic damage and find monsters defeated in one or two hits." />
+    <title>Maple Damage Predictor</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="../">✦ <span>maple gearbook<small>CLASSIC DAMAGE PREDICTOR</small></span></a>
+      <a class="back-link" href="../">← Loadout tool</a>
+    </header>
+    <main class="wrap">
+      <section class="intro">
+        <p class="eyebrow">Damage estimate</p>
+        <h1>How many hits<br />to defeat a monster?</h1>
+        <p class="lede">Use your character stats and equipped gear to find monsters you can one-shot or two-shot.</p>
+      </section>
+
+      <section class="controls card" aria-label="Damage inputs">
+        <div class="control-grid">
+          <label>Class<select id="classInput">
+            <option value="warrior">Warrior</option>
+            <option value="bowman">Bowman</option>
+            <option value="thief">Thief</option>
+            <option value="mage">Mage</option>
+          </select></label>
+          <label>Skill<select id="skillInput"></select></label>
+          <label>Level<input id="levelInput" type="number" min="1" max="200" value="30" /></label>
+          <label>Primary stat<input id="primaryInput" type="number" min="1" value="100" /></label>
+          <label>Secondary stat<input id="secondaryInput" type="number" min="0" value="40" /></label>
+          <label>Mastery %<input id="masteryInput" type="number" min="0" max="100" value="60" /></label>
+          <label>Weapon attack<input id="attackInput" type="number" min="1" value="50" /></label>
+        </div>
+        <div class="loadout-row">
+          <span id="loadoutStatus">No saved loadout found.</span>
+          <button class="secondary" id="refreshLoadout" type="button">Reload gear bonuses</button>
+        </div>
+        <p class="model-note">Estimated damage uses the Classic skill multipliers and subtracts monster physical defense. Level is shown for reference; enter your current final stats. This is a planning estimate, not an in-game damage guarantee.</p>
+      </section>
+
+      <section class="summary-grid" aria-label="Damage summary">
+        <article class="summary card"><span>Damage range</span><strong id="damageRange">—</strong><small>after monster defense</small></article>
+        <article class="summary card"><span>One-shot monsters</span><strong id="oneShotCount">—</strong><small>currently visible</small></article>
+        <article class="summary card"><span>Within two shots</span><strong id="twoShotCount">—</strong><small>currently visible</small></article>
+      </section>
+
+      <section class="results card">
+        <div class="results-head"><div><h2>Monster results</h2><p>Sorted by hits required, then monster HP.</p></div><label class="search">Search monsters<input id="monsterSearch" type="search" placeholder="e.g. Slime" /></label></div>
+        <div class="table-wrap"><table><thead><tr><th>Monster</th><th>Level</th><th>HP</th><th>P.DEF</th><th>Damage dealt</th><th>Hits</th></tr></thead><tbody id="monsterRows"><tr><td colspan="6" class="empty">Loading OSMS monster data…</td></tr></tbody></table></div>
+      </section>
+      <footer><a href="../">Maple Gearbook</a> · Monster data from <a href="https://osmsdataexplorer.com/" target="_blank" rel="noreferrer">OSMS Data Explorer</a></footer>
+    </main>
+    <script src="app.js"></script>
+  </body>
+</html>
