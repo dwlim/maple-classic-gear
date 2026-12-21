@@ -304,14 +304,21 @@ function damageRange() {
 
 function monsterStats(monster) {
   const stats = monster.stats || {};
-  return { hp: number(monster.hp), defense: number(stats.PDDamage ?? stats.PDefense ?? stats.PDef) };
+  return {
+    hp: number(monster.hp),
+    pDefense: number(stats.PDDamage ?? stats.PDefense ?? stats.PDef),
+    mDefense: number(stats.MDDamage ?? stats.MDefense ?? stats.MDef),
+  };
 }
 
 function hitInfo(monster) {
-  const { hp, defense } = monsterStats(monster);
+  const { hp, pDefense, mDefense } = monsterStats(monster);
   const range = damageRange();
-  const min = Math.max(1, range.skill.min - defense);
-  const max = Math.max(1, range.skill.max - defense);
+  const defense = classInput.value === "mage" ? mDefense : pDefense;
+  // Classic defense is a multiplier, not flat damage subtraction:
+  // defended damage = raw damage × 100 / (effective defense + 100).
+  const min = Math.max(1, Math.floor(range.skill.min * 100 / (defense + 100)));
+  const max = Math.max(1, Math.floor(range.skill.max * 100 / (defense + 100)));
   const safeHits = Math.max(1, Math.ceil(hp / min));
   const optimisticHits = Math.max(1, Math.ceil(hp / max));
   return { hp, defense, min, max, safeHits, optimisticHits };
@@ -325,6 +332,7 @@ function hitLabel(info) {
 }
 
 function render() {
+  $("defenseHeader").textContent = classInput.value === "mage" ? "M.DEF" : "P.DEF";
   const query = searchInput.value.trim().toLowerCase();
   const visible = monsters.filter((monster) => String(monster.name || "").toLowerCase().includes(query)).sort((a, b) => hitInfo(a).safeHits - hitInfo(b).safeHits || number(a.hp) - number(b.hp) || String(a.name).localeCompare(String(b.name)));
   let one = 0; let two = 0;
