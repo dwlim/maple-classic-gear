@@ -174,14 +174,10 @@ function optimizeStats() {
   const level = Math.max(1, Math.floor(number(levelInput.value, 1)));
   // MapleStory starts with 25 total base stats at level 1 and adds 5 per level.
   const basePool = 20 + level * 5;
-  const secondaryRequirement = Math.max(
-    0,
-    loadout.requirements[profile.secondary] - loadout[profile.secondary],
-  );
-  const primaryRequirement = Math.max(
-    0,
-    loadout.requirements[profile.primary] - loadout[profile.primary],
-  );
+  // requirements already represent the minimum base stat after accounting
+  // for bonuses from the other equipped items; do not subtract gear bonuses again.
+  const secondaryRequirement = Math.max(0, loadout.requirements[profile.secondary]);
+  const primaryRequirement = Math.max(0, loadout.requirements[profile.primary]);
   const secondaryBase = Math.min(basePool, secondaryRequirement);
   const primaryBase = Math.max(0, basePool - secondaryBase);
   return {
