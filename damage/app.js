@@ -201,16 +201,21 @@ function optimizeStats() {
   const profile = profiles[classInput.value];
   const level = Math.max(1, Math.floor(number(levelInput.value, 1)));
   // MapleStory starts with 25 total base stats at level 1 and adds 5 per level.
+  // Four points in each non-damage stat (INT and LUK) must remain allocated.
   const basePool = 20 + level * 5;
-  // requirements already represent the minimum base stat after accounting
+  const reservedBase = 8;
+  const allocatablePool = Math.max(0, basePool - reservedBase);
+  // Requirements already represent the minimum base stat after accounting
   // for bonuses from the other equipped items; do not subtract gear bonuses again.
   const secondaryRequirement = Math.max(0, loadout.requirements[profile.secondary]);
   const primaryRequirement = Math.max(0, loadout.requirements[profile.primary]);
-  const secondaryBase = Math.min(basePool, secondaryRequirement);
-  const primaryBase = Math.max(0, basePool - secondaryBase);
+  const secondaryBase = Math.min(allocatablePool, secondaryRequirement);
+  const primaryBase = Math.max(0, allocatablePool - secondaryBase);
   return {
     level,
     basePool,
+    reservedBase,
+    allocatablePool,
     primaryBase,
     secondaryBase,
     primary: primaryBase + loadout[profile.primary],
@@ -223,8 +228,9 @@ function optimizeStats() {
 
 function minimumEquipLevel(profile) {
   const requiredBase = Math.max(0, loadout.requirements[profile.primary]) + Math.max(0, loadout.requirements[profile.secondary]);
-  // MapleStory starts with 25 total base stats and gains five per level.
-  const statLevel = Math.ceil((requiredBase - 20) / 5);
+  // Keep the default 4 INT and 4 LUK while checking whether the remaining
+  // base-stat pool can satisfy the equipped item requirements.
+  const statLevel = Math.ceil((requiredBase + 8 - 20) / 5);
   return Math.min(200, Math.max(1, loadout.levelRequirement, statLevel));
 }
 
@@ -238,7 +244,7 @@ function updateInputs() {
   const requirementNote = plan.primaryShortfall
     ? ` · Warning: primary requirement is ${plan.primaryShortfall} point${plan.primaryShortfall === 1 ? "" : "s"} short`
     : "";
-  $("statPlan").textContent = `Auto allocation: ${plan.secondaryBase} base ${profile.secondary} for item requirements, ${plan.primaryBase} base ${profile.primary} from ${plan.basePool} level points${requirementNote}`;
+  $("statPlan").textContent = `Auto allocation: ${plan.secondaryBase} base ${profile.secondary} for item requirements, ${plan.primaryBase} base ${profile.primary} from ${plan.allocatablePool} damage-stat points (${plan.basePool} total, including 4 INT + 4 LUK)${requirementNote}`;
 }
 
 function damageRange() {
