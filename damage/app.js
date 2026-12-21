@@ -321,7 +321,9 @@ function hitInfo(monster) {
   const max = Math.max(1, Math.floor(range.skill.max * 100 / (defense + 100)));
   const safeHits = Math.max(1, Math.ceil(hp / min));
   const optimisticHits = Math.max(1, Math.ceil(hp / max));
-  return { hp, defense, min, max, safeHits, optimisticHits };
+  const exp = number(monster.exp);
+  const expPerAttack = exp / safeHits;
+  return { hp, defense, min, max, safeHits, optimisticHits, exp, expPerAttack };
 }
 
 function hitLabel(info) {
@@ -334,22 +336,22 @@ function hitLabel(info) {
 function render() {
   $("defenseHeader").textContent = classInput.value === "mage" ? "M.DEF" : "P.DEF";
   const query = searchInput.value.trim().toLowerCase();
-  const visible = monsters.filter((monster) => String(monster.name || "").toLowerCase().includes(query)).sort((a, b) => hitInfo(a).safeHits - hitInfo(b).safeHits || number(a.hp) - number(b.hp) || String(a.name).localeCompare(String(b.name)));
+  const visible = monsters.filter((monster) => String(monster.name || "").toLowerCase().includes(query)).sort((a, b) => hitInfo(b).expPerAttack - hitInfo(a).expPerAttack || hitInfo(a).safeHits - hitInfo(b).safeHits || String(a.name).localeCompare(String(b.name)));
   let one = 0; let two = 0;
   const rows = visible.map((monster) => {
     const info = hitInfo(monster);
     const [label, kind] = hitLabel(info);
     if (info.safeHits === 1) one += 1;
     if (info.safeHits <= 2) two += 1;
-    return `<tr><td class="monster-name">${monster.name || "Unknown"}<small>${monster.id ?? ""}</small></td><td>${monster.level ?? "—"}</td><td>${info.hp.toLocaleString()}</td><td>${info.defense.toLocaleString()}</td><td>${info.min.toLocaleString()}–${info.max.toLocaleString()}</td><td><span class="hit-badge ${kind}">${label}</span></td></tr>`;
+    return `<tr><td class="monster-name">${monster.name || "Unknown"}<small>${monster.id ?? ""}</small></td><td>${monster.level ?? "—"}</td><td>${info.hp.toLocaleString()}</td><td>${info.exp.toLocaleString()}</td><td>${info.expPerAttack.toFixed(1)}</td><td>${info.defense.toLocaleString()}</td><td>${info.min.toLocaleString()}–${info.max.toLocaleString()}</td><td><span class="hit-badge ${kind}">${label}</span></td></tr>`;
   }).join("");
-  $("monsterRows").innerHTML = rows || `<tr><td colspan="6" class="empty">No monsters match this search.</td></tr>`;
+  $("monsterRows").innerHTML = rows || `<tr><td colspan="8" class="empty">No monsters match this search.</td></tr>`;
   $("oneShotCount").textContent = one.toLocaleString();
   $("twoShotCount").textContent = two.toLocaleString();
   const range = damageRange();
   $("gameDamageRange").textContent = `${range.game.min.toLocaleString()}–${range.game.max.toLocaleString()}`;
   $("damageRange").textContent = `${range.skill.min.toLocaleString()}–${range.skill.max.toLocaleString()}`;
-  $("monsterCount").textContent = `${visible.length.toLocaleString()} monsters shown · conservative hits use the low end of your damage range`;
+  $("monsterCount").textContent = `${visible.length.toLocaleString()} monsters shown · sorted by EXP per conservative attack`;
 }
 
 async function loadMonsters() {
