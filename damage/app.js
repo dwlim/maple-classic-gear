@@ -6,22 +6,22 @@ const statKeys = ["STR", "DEX", "INT", "LUK", "WATK", "MATK"];
 const osmsKeys = { STR: "incSTR", DEX: "incDEX", INT: "incINT", LUK: "incLUK", WATK: "incWAT", MATK: "incMAD" };
 const packedSlots = ["Head", "Earring", "Top", "Bottom", "Overall", "Cape", "Glove", "Shoes", "Weapon", "Shield", "Pet Equip"];
 
-// MeowDB's damage formula uses the weapon action multiplier. Split weapons
-// display the lowest possible action at the minimum and the highest at the
-// maximum (for example, a polearm is 1.5x stabbing and 3.5x swinging).
+// MeowDB's damage formula uses a separate multiplier for each weapon action.
+// Keeping swing and stab named matters for warrior skills, where one animation
+// can be selected instead of blending both actions into one range.
 const weaponActions = {
-  "1H Sword": { min: 2.0, max: 2.0 },
-  "2H Sword": { min: 2.5, max: 2.5 },
-  "1H Axe": { min: 1.4, max: 2.6 },
-  "2H Axe": { min: 2.0, max: 3.0 },
-  "1H Blunt Weapon": { min: 1.4, max: 2.6 },
-  "2H Blunt Weapon": { min: 2.0, max: 3.0 },
-  Spear: { min: 1.5, max: 3.5 },
-  Polearm: { min: 1.5, max: 3.5 },
-  Dagger: { min: 1.0, max: 2.0 },
-  Bow: { min: 2.5, max: 2.5 },
-  Crossbow: { min: 2.7, max: 2.7 },
-  Claw: { min: 2.5, max: 2.5 },
+  "1H Sword": { swing: 2.0, stab: 2.0 },
+  "2H Sword": { swing: 2.5, stab: 2.5 },
+  "1H Axe": { swing: 2.6, stab: 1.4 },
+  "2H Axe": { swing: 3.0, stab: 2.0 },
+  "1H Blunt Weapon": { swing: 2.6, stab: 1.4 },
+  "2H Blunt Weapon": { swing: 3.0, stab: 2.0 },
+  Spear: { swing: 1.5, stab: 3.5 },
+  Polearm: { swing: 3.5, stab: 1.5 },
+  Dagger: { swing: 1.0, stab: 2.0 },
+  Bow: { swing: 2.5, stab: 2.5 },
+  Crossbow: { swing: 2.7, stab: 2.7 },
+  Claw: { swing: 2.5, stab: 2.5 },
 };
 
 const profiles = {
@@ -51,6 +51,8 @@ const primaryInput = $("primaryInput");
 const secondaryInput = $("secondaryInput");
 const masteryInput = $("masteryInput");
 const attackInput = $("attackInput");
+const actionInput = $("actionInput");
+const actionControl = $("actionControl");
 const searchInput = $("monsterSearch");
 let monsters = [];
 let loadout = {
@@ -186,10 +188,17 @@ function readLoadout(savedState, catalogItems) {
   updateInputs();
 }
 
+function updateActionControl() {
+  const warriorSkill = classInput.value === "warrior" && ["powerStrike", "slashBlast"].includes(skillInput.value);
+  actionControl.hidden = !warriorSkill;
+  if (warriorSkill) actionInput.value = "stronger";
+}
+
 function updateSkillOptions() {
   const profile = profiles[classInput.value];
   skillInput.innerHTML = Object.entries(profile.skills).map(([value, [label]]) => `<option value="${value}">${label}</option>`).join("");
   skillInput.value = profile.defaultSkill;
+  updateActionControl();
   attackInput.value = number(attackInput.value, profile.defaultAttack) || profile.defaultAttack;
   $("attackLabel").textContent = profile.attack === "MATK" ? "Magic attack" : "Weapon attack";
   attackInput.dataset.stat = profile.attack;
@@ -269,14 +278,22 @@ function damageRange() {
     };
   }
 
-  const action = weaponActions[loadout.weaponType] || {
-    min: profile.primaryFactor || 1,
-    max: profile.primaryFactor || 1,
-  };
+  const action = weaponActions[loadout.weaponType];
+  const minMultiplier = action ? Math.min(action.swing, action.stab) : (profile.primaryFactor || 1);
+  const maxMultiplier = action ? Math.max(action.swing, action.stab) : (profile.primaryFactor || 1);
+  const warriorSkill = classInput.value === "warrior" && ["powerStrike", "slashBlast"].includes(skillInput.value);
+  // Warrior Power Strike and Slash Blast use one physical animation at a time.
+  // Default to the stronger action, while allowing the user to choose swing or
+  // stab explicitly. Other classes retain the full weapon-action envelope.
+  const selectedMultiplier = warriorSkill && action
+    ? (actionInput.value === "swing" ? action.swing : actionInput.value === "stab" ? action.stab : Math.max(action.swing, action.stab))
+    : null;
+  const lowAction = selectedMultiplier ?? minMultiplier;
+  const highAction = selectedMultiplier ?? maxMultiplier;
   // Physical damage: S × WATK × (base roll + (primary × weapon action
   // multiplier + secondary) / 100). Mastery changes the low-end primary term.
-  const gameLow = attack * (0.8 + (primary * mastery * action.min + secondary) / 100);
-  const gameHigh = attack * (1.0 + (primary * action.max + secondary) / 100);
+  const gameLow = attack * (0.8 + (primary * mastery * lowAction + secondary) / 100);
+  const gameHigh = attack * (1.0 + (primary * highAction + secondary) / 100);
   const skillLow = gameLow * multiplier;
   const skillHigh = gameHigh * multiplier;
   return {
@@ -341,7 +358,7 @@ async function loadMonsters() {
   }
 }
 
-[classInput, skillInput, levelInput, primaryInput, secondaryInput, masteryInput, attackInput].forEach((input) => {
+[classInput, skillInput, levelInput, primaryInput, secondaryInput, masteryInput, attackInput, actionInput].forEach((input) => {
   input.addEventListener("input", () => {
     if (![classInput, skillInput].includes(input)) input.dataset.edited = "true";
     if (input === levelInput) {
@@ -356,6 +373,9 @@ async function loadMonsters() {
       delete primaryInput.dataset.edited;
       delete secondaryInput.dataset.edited;
       updateSkillOptions();
+    } else if (input === skillInput) {
+      updateActionControl();
+      render();
     } else if (input === levelInput) {
       delete primaryInput.dataset.edited;
       delete secondaryInput.dataset.edited;
