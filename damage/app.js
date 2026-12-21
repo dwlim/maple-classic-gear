@@ -193,8 +193,15 @@ function optimizeStats() {
   };
 }
 
+function minimumEquipLevel(profile) {
+  const requiredBase = Math.max(0, loadout.requirements[profile.primary]) + Math.max(0, loadout.requirements[profile.secondary]);
+  // MapleStory starts with 25 total base stats and gains five per level.
+  return Math.min(200, Math.max(1, Math.ceil((requiredBase - 20) / 5)));
+}
+
 function updateInputs() {
   const profile = profiles[classInput.value];
+  if (!levelInput.dataset.edited) levelInput.value = minimumEquipLevel(profile);
   const plan = optimizeStats();
   if (!primaryInput.dataset.edited) primaryInput.value = plan.primaryBase;
   if (!secondaryInput.dataset.edited) secondaryInput.value = plan.secondaryBase;
@@ -277,7 +284,7 @@ async function loadMonsters() {
 
 [classInput, skillInput, levelInput, primaryInput, secondaryInput, masteryInput, attackInput].forEach((input) => {
   input.addEventListener("input", () => {
-    if (![classInput, skillInput, levelInput].includes(input)) input.dataset.edited = "true";
+    if (![classInput, skillInput].includes(input)) input.dataset.edited = "true";
     if (input === levelInput) {
       delete primaryInput.dataset.edited;
       delete secondaryInput.dataset.edited;
