@@ -6,6 +6,14 @@ const statKeys = ["STR", "DEX", "INT", "LUK", "WATK", "MATK"];
 const osmsKeys = { STR: "incSTR", DEX: "incDEX", INT: "incINT", LUK: "incLUK", WATK: "incWAT", MATK: "incMAD" };
 const packedSlots = ["Head", "Earring", "Top", "Bottom", "Overall", "Cape", "Glove", "Shoes", "Weapon", "Shield", "Pet Equip"];
 
+const weaponCoefficients = {
+  "1H Sword": 4.0, "2H Sword": 4.6,
+  "1H Axe": 4.4, "2H Axe": 4.8,
+  "1H Blunt Weapon": 4.4, "2H Blunt Weapon": 4.8,
+  Spear: 5.0, Polearm: 5.0,
+  Bow: 3.4, Crossbow: 3.6, Claw: 3.6, Dagger: 4.0,
+};
+
 const profiles = {
   warrior: {
     label: "Warrior", primary: "STR", secondary: "DEX", attack: "WATK", defaultAttack: 50, primaryFactor: 4,
@@ -38,6 +46,7 @@ let monsters = [];
 let loadout = {
   STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0,
   requirements: { STR: 0, DEX: 0, INT: 0, LUK: 0 },
+  weaponType: "",
 };
 
 function number(value, fallback = 0) {
@@ -118,6 +127,7 @@ function readLoadout(savedState, catalogItems) {
     STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0,
     requirements: { STR: 0, DEX: 0, INT: 0, LUK: 0 },
     levelRequirement: 1,
+    weaponType: "",
   };
   try {
     const saved = savedState || JSON.parse(localStorage.getItem(LOADOUT_KEY) || "null");
@@ -145,10 +155,16 @@ function readLoadout(savedState, catalogItems) {
       });
     });
     const equipped = Object.keys(slots).filter((slot) => slots[slot]?.id && /weapon/i.test(slot));
-    if (equipped.length === 0) {
+    const weapon = equipped.length
+      ? slots[equipped[0]]
+      : Object.values(slots).find((entry) => /weapon|bow|claw|dagger|spear|staff|wand/i.test(entry?.name || ""));
+    if (weapon?.id) {
+      const weaponSource = items.find((candidate) => String(candidate.id) === String(weapon.id));
+      loadout.weaponType = weaponSource?.weapon?.type || "";
+    }
+    if (equipped.length === 0 && weapon) {
       // Older saved states may use a generic equipment slot name.
-      const weapon = Object.values(slots).find((entry) => /weapon|bow|claw|dagger|spear|staff|wand/i.test(entry?.name || ""));
-      if (weapon) loadout.WATK += statValue(sourceStats(weapon, items), osmsKeys.WATK);
+      loadout.WATK += statValue(sourceStats(weapon, items), osmsKeys.WATK);
     }
   } catch (error) {
     console.warn("Could not read saved loadout", error);
@@ -224,7 +240,7 @@ function damageRange() {
   const mastery = Math.min(100, Math.max(0, number(masteryInput.value, 60))) / 100;
   // Classic physical damage uses a class-specific primary-stat weapon
   // coefficient. Mastery affects only the primary-stat portion of the low end.
-  const factor = profile.primaryFactor || 1;
+  const factor = weaponCoefficients[loadout.weaponType] || profile.primaryFactor || 1;
   const gameLow = (factor * primary * mastery + secondary) * attack / 100;
   const gameHigh = (factor * primary + secondary) * attack / 100;
   const skillLow = gameLow * multiplier;
