@@ -1562,4 +1562,10 @@ async function initialize() {
   }
   build();
 }
+const damageLink = document.querySelector(".tool-switch a");
+if (damageLink) {
+  damageLink.addEventListener("click", () => {
+    if (location.hash) damageLink.href = `damage/${location.hash}`;
+  });
+}
 initialize();

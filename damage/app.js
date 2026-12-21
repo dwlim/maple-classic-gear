@@ -1,6 +1,10 @@
 const MONSTERS_URL = "https://osmsdataexplorer.com/data/api/v1/monsters.json";
+const ITEMS_URL = "https://osmsdataexplorer.com/data/api/v1/items.json";
 const LOADOUT_KEY = "maple-gearbook-v1";
 const CATALOG_KEY = "maple-gearbook-osms-cache-v1";
+const statKeys = ["STR", "DEX", "INT", "LUK", "WATK", "MATK"];
+const osmsKeys = { STR: "incSTR", DEX: "incDEX", INT: "incINT", LUK: "incLUK", WATK: "incWAT", MATK: "incMAD" };
+const packedSlots = ["Head", "Earring", "Top", "Bottom", "Overall", "Cape", "Glove", "Shoes", "Weapon", "Shield", "Pet Equip"];
 
 const profiles = {
   warrior: {
@@ -58,21 +62,72 @@ function sourceStats(item, catalogItems) {
   return stats;
 }
 
-function readLoadout() {
+function decodeVarint(bytes, cursor) {
+  let value = 0;
+  let multiplier = 1;
+  while (cursor.index < bytes.length) {
+    const byte = bytes[cursor.index++];
+    value += (byte & 127) * multiplier;
+    if (!(byte & 128)) return value;
+    multiplier *= 128;
+  }
+  throw new Error("Invalid shared loadout");
+}
+
+function decodeCompactState(value) {
+  const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const cursor = { index: 0 };
+  if (decodeVarint(bytes, cursor) !== 1) throw new Error("Unsupported shared loadout");
+  const mask = decodeVarint(bytes, cursor);
+  const state = { v: 7, g: {} };
+  packedSlots.forEach((slot, index) => {
+    if (!(mask & (1 << index))) return;
+    const id = decodeVarint(bytes, cursor);
+    const scrolls = [];
+    const scrollCount = decodeVarint(bytes, cursor);
+    for (let count = 0; count < scrollCount; count += 1) scrolls.push({ id: decodeVarint(bytes, cursor), count: decodeVarint(bytes, cursor) });
+    const failedScrolls = decodeVarint(bytes, cursor);
+    const baseStats = {};
+    const baseStatCount = decodeVarint(bytes, cursor);
+    for (let count = 0; count < baseStatCount; count += 1) {
+      const statIndex = decodeVarint(bytes, cursor);
+      const encoded = decodeVarint(bytes, cursor);
+      baseStats[osmsKeys[statKeys[statIndex]]] = encoded % 2 ? -(encoded + 1) / 2 : encoded / 2;
+    }
+    state.g[slot] = { id, scrolls, failedScrolls, baseStats };
+  });
+  if (cursor.index !== bytes.length) throw new Error("Invalid shared loadout");
+  return state;
+}
+
+async function readSharedLoadout() {
+  const value = location.hash.slice(1);
+  if (!value) return null;
+  if (value[0] === "b") return decodeCompactState(value.slice(1));
+  if (value[0] !== "d" && value[0] !== "z") return null;
+  if (!("DecompressionStream" in window)) return null;
+  const binary = atob(value.slice(1).replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(value[0] === "d" ? "deflate" : "gzip"));
+  return JSON.parse(new TextDecoder().decode(await new Response(stream).arrayBuffer()));
+}
+
+function readLoadout(savedState, catalogItems) {
   loadout = {
     STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0,
     requirements: { STR: 0, DEX: 0, INT: 0, LUK: 0 },
   };
   try {
-    const saved = JSON.parse(localStorage.getItem(LOADOUT_KEY) || "null");
+    const saved = savedState || JSON.parse(localStorage.getItem(LOADOUT_KEY) || "null");
     const cache = JSON.parse(localStorage.getItem(CATALOG_KEY) || "null");
-    const items = Array.isArray(cache?.items) ? cache.items : [];
+    const items = catalogItems || (Array.isArray(cache?.items) ? cache.items : []);
     const slots = saved?.g || {};
     Object.values(slots).forEach((entry) => {
       if (!entry?.id) return;
       const source = items.find((candidate) => String(candidate.id) === String(entry.id));
       const stats = sourceStats(entry, items);
-      ["STR", "DEX", "INT", "LUK", "WATK", "MATK"].forEach((key) => { loadout[key] += statValue(stats, `inc${key}`); });
+      statKeys.forEach((key) => { loadout[key] += statValue(stats, osmsKeys[key]); });
     });
     // An item's own bonuses cannot help meet that item's equip requirement.
     Object.values(slots).forEach((entry) => {
@@ -80,7 +135,7 @@ function readLoadout() {
       const source = items.find((candidate) => String(candidate.id) === String(entry.id));
       const itemStats = sourceStats(entry, items);
       ["STR", "DEX", "INT", "LUK"].forEach((key) => {
-        const otherGearBonus = loadout[key] - statValue(itemStats, `inc${key}`);
+        const otherGearBonus = loadout[key] - statValue(itemStats, osmsKeys[key]);
         loadout.requirements[key] = Math.max(
           loadout.requirements[key],
           Math.max(0, statValue(source?.stats, `req${key}`) - otherGearBonus),
@@ -91,7 +146,7 @@ function readLoadout() {
     if (equipped.length === 0) {
       // Older saved states may use a generic equipment slot name.
       const weapon = Object.values(slots).find((entry) => /weapon|bow|claw|dagger|spear|staff|wand/i.test(entry?.name || ""));
-      if (weapon) loadout.WATK += statValue(sourceStats(weapon, items), "incWATK");
+      if (weapon) loadout.WATK += statValue(sourceStats(weapon, items), osmsKeys.WATK);
     }
   } catch (error) {
     console.warn("Could not read saved loadout", error);
@@ -246,6 +301,29 @@ async function loadMonsters() {
 });
 searchInput.addEventListener("input", render);
 $("refreshLoadout").addEventListener("click", () => { Object.values({ primaryInput, secondaryInput, attackInput }).forEach((input) => { delete input.dataset.edited; }); readLoadout(); render(); });
-readLoadout();
-updateSkillOptions();
-loadMonsters();
+async function initialize() {
+  let saved = null;
+  let items = [];
+  try {
+    saved = await readSharedLoadout();
+  } catch (error) {
+    $("loadoutStatus").textContent = `Shared loadout could not be read: ${error.message}`;
+  }
+  try {
+    const cached = JSON.parse(localStorage.getItem(CATALOG_KEY) || "null");
+    items = Array.isArray(cached?.items) ? cached.items : [];
+    if (!items.length) {
+      const response = await fetch(ITEMS_URL);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      items = await response.json();
+      localStorage.setItem(CATALOG_KEY, JSON.stringify({ version: 1, savedAt: Date.now(), items }));
+    }
+  } catch (error) {
+    console.warn("Could not load equipment catalog", error);
+  }
+  readLoadout(saved, items);
+  updateSkillOptions();
+  loadMonsters();
+}
+
+initialize();
