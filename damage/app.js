@@ -117,6 +117,7 @@ function readLoadout(savedState, catalogItems) {
   loadout = {
     STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0,
     requirements: { STR: 0, DEX: 0, INT: 0, LUK: 0 },
+    levelRequirement: 1,
   };
   try {
     const saved = savedState || JSON.parse(localStorage.getItem(LOADOUT_KEY) || "null");
@@ -134,6 +135,7 @@ function readLoadout(savedState, catalogItems) {
       if (!entry?.id) return;
       const source = items.find((candidate) => String(candidate.id) === String(entry.id));
       const itemStats = sourceStats(entry, items);
+      loadout.levelRequirement = Math.max(loadout.levelRequirement, statValue(source?.stats, "reqLevel"));
       ["STR", "DEX", "INT", "LUK"].forEach((key) => {
         const otherGearBonus = loadout[key] - statValue(itemStats, osmsKeys[key]);
         loadout.requirements[key] = Math.max(
@@ -196,7 +198,8 @@ function optimizeStats() {
 function minimumEquipLevel(profile) {
   const requiredBase = Math.max(0, loadout.requirements[profile.primary]) + Math.max(0, loadout.requirements[profile.secondary]);
   // MapleStory starts with 25 total base stats and gains five per level.
-  return Math.min(200, Math.max(1, Math.ceil((requiredBase - 20) / 5)));
+  const statLevel = Math.ceil((requiredBase - 20) / 5);
+  return Math.min(200, Math.max(1, loadout.levelRequirement, statLevel));
 }
 
 function updateInputs() {
