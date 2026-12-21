@@ -222,9 +222,14 @@ function damageRange() {
   // Classic physical damage uses a class-specific primary-stat weapon
   // coefficient. Mastery affects only the primary-stat portion of the low end.
   const factor = profile.primaryFactor || 1;
-  const low = ((factor * primary * mastery + secondary) * attack / 100) * multiplier;
-  const high = ((factor * primary + secondary) * attack / 100) * multiplier;
-  return { min: Math.max(1, Math.floor(low)), max: Math.max(1, Math.ceil(high)) };
+  const gameLow = (factor * primary * mastery + secondary) * attack / 100;
+  const gameHigh = (factor * primary + secondary) * attack / 100;
+  const skillLow = gameLow * multiplier;
+  const skillHigh = gameHigh * multiplier;
+  return {
+    game: { min: Math.max(1, Math.floor(gameLow)), max: Math.max(1, Math.ceil(gameHigh)) },
+    skill: { min: Math.max(1, Math.floor(skillLow)), max: Math.max(1, Math.ceil(skillHigh)) },
+  };
 }
 
 function monsterStats(monster) {
@@ -235,8 +240,8 @@ function monsterStats(monster) {
 function hitInfo(monster) {
   const { hp, defense } = monsterStats(monster);
   const range = damageRange();
-  const min = Math.max(1, range.min - defense);
-  const max = Math.max(1, range.max - defense);
+  const min = Math.max(1, range.skill.min - defense);
+  const max = Math.max(1, range.skill.max - defense);
   const safeHits = Math.max(1, Math.ceil(hp / min));
   const optimisticHits = Math.max(1, Math.ceil(hp / max));
   return { hp, defense, min, max, safeHits, optimisticHits };
@@ -264,7 +269,8 @@ function render() {
   $("oneShotCount").textContent = one.toLocaleString();
   $("twoShotCount").textContent = two.toLocaleString();
   const range = damageRange();
-  $("damageRange").textContent = `${range.min.toLocaleString()}–${range.max.toLocaleString()}`;
+  $("gameDamageRange").textContent = `${range.game.min.toLocaleString()}–${range.game.max.toLocaleString()}`;
+  $("damageRange").textContent = `${range.skill.min.toLocaleString()}–${range.skill.max.toLocaleString()}`;
   $("monsterCount").textContent = `${visible.length.toLocaleString()} monsters shown · conservative hits use the low end of your damage range`;
 }
 
