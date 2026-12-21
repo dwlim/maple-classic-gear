@@ -31,7 +31,10 @@ const masteryInput = $("masteryInput");
 const attackInput = $("attackInput");
 const searchInput = $("monsterSearch");
 let monsters = [];
-let loadout = { STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0 };
+let loadout = {
+  STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0,
+  requirements: { STR: 0, DEX: 0, INT: 0, LUK: 0 },
+};
 
 function number(value, fallback = 0) {
   const result = Number(value);
@@ -56,7 +59,10 @@ function sourceStats(item, catalogItems) {
 }
 
 function readLoadout() {
-  loadout = { STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0 };
+  loadout = {
+    STR: 0, DEX: 0, INT: 0, LUK: 0, WATK: 0, MATK: 0,
+    requirements: { STR: 0, DEX: 0, INT: 0, LUK: 0 },
+  };
   try {
     const saved = JSON.parse(localStorage.getItem(LOADOUT_KEY) || "null");
     const cache = JSON.parse(localStorage.getItem(CATALOG_KEY) || "null");
@@ -64,10 +70,24 @@ function readLoadout() {
     const slots = saved?.g || {};
     Object.values(slots).forEach((entry) => {
       if (!entry?.id) return;
+      const source = items.find((candidate) => String(candidate.id) === String(entry.id));
       const stats = sourceStats(entry, items);
       ["STR", "DEX", "INT", "LUK", "WATK", "MATK"].forEach((key) => { loadout[key] += statValue(stats, `inc${key}`); });
     });
-      const equipped = Object.keys(slots).filter((slot) => slots[slot]?.id && /weapon/i.test(slot));
+    // An item's own bonuses cannot help meet that item's equip requirement.
+    Object.values(slots).forEach((entry) => {
+      if (!entry?.id) return;
+      const source = items.find((candidate) => String(candidate.id) === String(entry.id));
+      const itemStats = sourceStats(entry, items);
+      ["STR", "DEX", "INT", "LUK"].forEach((key) => {
+        const otherGearBonus = loadout[key] - statValue(itemStats, `inc${key}`);
+        loadout.requirements[key] = Math.max(
+          loadout.requirements[key],
+          Math.max(0, statValue(source?.stats, `req${key}`) - otherGearBonus),
+        );
+      });
+    });
+    const equipped = Object.keys(slots).filter((slot) => slots[slot]?.id && /weapon/i.test(slot));
     if (equipped.length === 0) {
       // Older saved states may use a generic equipment slot name.
       const weapon = Object.values(slots).find((entry) => /weapon|bow|claw|dagger|spear|staff|wand/i.test(entry?.name || ""));
@@ -79,7 +99,7 @@ function readLoadout() {
   const total = loadout.STR + loadout.DEX + loadout.INT + loadout.LUK + loadout.WATK + loadout.MATK;
   $("loadoutStatus").textContent = total
     ? `Saved loadout bonuses: +${loadout.STR} STR · +${loadout.DEX} DEX · +${loadout.INT} INT · +${loadout.LUK} LUK · +${loadout.WATK} WATK · +${loadout.MATK} MATK`
-    : "No saved loadout bonuses found. Enter your character totals below.";
+    : "No saved loadout bonuses found.";
   updateInputs();
 }
 
@@ -88,26 +108,57 @@ function updateSkillOptions() {
   skillInput.innerHTML = Object.entries(profile.skills).map(([value, [label]]) => `<option value="${value}">${label}</option>`).join("");
   skillInput.value = profile.defaultSkill;
   attackInput.value = number(attackInput.value, profile.defaultAttack) || profile.defaultAttack;
-  attackInput.previousElementSibling.textContent = profile.attack === "MATK" ? "Magic attack" : "Weapon attack";
+  $("attackLabel").textContent = profile.attack === "MATK" ? "Magic attack" : "Weapon attack";
   attackInput.dataset.stat = profile.attack;
   updateInputs();
   render();
 }
 
+function optimizeStats() {
+  const profile = profiles[classInput.value];
+  const level = Math.max(1, Math.floor(number(levelInput.value, 1)));
+  // MapleStory starts with 25 total base stats at level 1 and adds 5 per level.
+  const basePool = 20 + level * 5;
+  const secondaryRequirement = Math.max(
+    0,
+    loadout.requirements[profile.secondary] - loadout[profile.secondary],
+  );
+  const primaryRequirement = Math.max(
+    0,
+    loadout.requirements[profile.primary] - loadout[profile.primary],
+  );
+  const secondaryBase = Math.min(basePool, secondaryRequirement);
+  const primaryBase = Math.max(0, basePool - secondaryBase);
+  return {
+    level,
+    basePool,
+    primaryBase,
+    secondaryBase,
+    primary: primaryBase + loadout[profile.primary],
+    secondary: secondaryBase + loadout[profile.secondary],
+    primaryRequirement,
+    secondaryRequirement,
+    primaryShortfall: Math.max(0, primaryRequirement - primaryBase),
+  };
+}
+
 function updateInputs() {
   const profile = profiles[classInput.value];
-  const primaryBonus = loadout[profile.primary];
-  const secondaryBonus = loadout[profile.secondary];
-  if (!primaryInput.dataset.edited) primaryInput.value = 100 + primaryBonus;
-  if (!secondaryInput.dataset.edited) secondaryInput.value = 40 + secondaryBonus;
+  const plan = optimizeStats();
+  if (!primaryInput.dataset.edited) primaryInput.value = plan.primaryBase;
+  if (!secondaryInput.dataset.edited) secondaryInput.value = plan.secondaryBase;
   if (!attackInput.dataset.edited) attackInput.value = number(loadout[profile.attack], 0) || profile.defaultAttack;
+  const requirementNote = plan.primaryShortfall
+    ? ` · Warning: primary requirement is ${plan.primaryShortfall} point${plan.primaryShortfall === 1 ? "" : "s"} short`
+    : "";
+  $("statPlan").textContent = `Auto allocation: ${plan.secondaryBase} base ${profile.secondary} for item requirements, ${plan.primaryBase} base ${profile.primary} from ${plan.basePool} level points${requirementNote}`;
 }
 
 function damageRange() {
   const profile = profiles[classInput.value];
   const [, multiplier] = profile.skills[skillInput.value] || ["", 1];
-  const primary = number(primaryInput.value);
-  const secondary = number(secondaryInput.value);
+  const primary = number(primaryInput.value) + loadout[profile.primary];
+  const secondary = number(secondaryInput.value) + loadout[profile.secondary];
   const attack = number(attackInput.value, profile.defaultAttack);
   const mastery = Math.min(100, Math.max(0, number(masteryInput.value, 60))) / 100;
   const low = ((primary * mastery + secondary) * attack / 100) * multiplier;
@@ -171,8 +222,27 @@ async function loadMonsters() {
 }
 
 [classInput, skillInput, levelInput, primaryInput, secondaryInput, masteryInput, attackInput].forEach((input) => {
-  input.addEventListener("input", () => { if (input !== classInput && input !== skillInput) input.dataset.edited = "true"; render(); });
-  input.addEventListener("change", () => { if (input === classInput) updateSkillOptions(); else render(); });
+  input.addEventListener("input", () => {
+    if (![classInput, skillInput, levelInput].includes(input)) input.dataset.edited = "true";
+    if (input === levelInput) {
+      delete primaryInput.dataset.edited;
+      delete secondaryInput.dataset.edited;
+      updateInputs();
+    }
+    render();
+  });
+  input.addEventListener("change", () => {
+    if (input === classInput) {
+      delete primaryInput.dataset.edited;
+      delete secondaryInput.dataset.edited;
+      updateSkillOptions();
+    } else if (input === levelInput) {
+      delete primaryInput.dataset.edited;
+      delete secondaryInput.dataset.edited;
+      updateInputs();
+      render();
+    } else render();
+  });
 });
 searchInput.addEventListener("input", render);
 $("refreshLoadout").addEventListener("click", () => { Object.values({ primaryInput, secondaryInput, attackInput }).forEach((input) => { delete input.dataset.edited; }); readLoadout(); render(); });
