@@ -32,14 +32,14 @@
           <label>Level<input id="levelInput" type="number" min="1" max="200" value="1" /></label>
           <label>Primary base stat<input id="primaryInput" type="number" min="1" value="100" /></label>
           <label>Secondary base stat<input id="secondaryInput" type="number" min="0" value="40" /></label>
-          <label>Mastery %<input id="masteryInput" type="number" min="0" max="100" value="60" /></label>
+          <label>Mastery level<input id="masteryInput" type="number" min="0" max="10" value="10" /></label>
           <label><span id="attackLabel">Weapon attack</span><input id="attackInput" type="number" min="1" value="50" /></label>
         </div>
         <div class="loadout-row">
           <span id="loadoutStatus">No saved loadout found.</span>
           <button class="secondary" id="refreshLoadout" type="button">Reload gear bonuses</button>
         </div>
-        <p class="model-note" id="statPlan">Level points are automatically optimized around your equipped item requirements. You can still override the suggested stats manually. Estimated damage uses the Classic skill multipliers and subtracts monster physical defense.</p>
+        <p class="model-note" id="statPlan">Level points are automatically optimized around your equipped item requirements. You can still override the suggested stats manually. Damage uses the Classic weapon-action, mastery, and skill formulas, then subtracts monster physical defense.</p>
       </section>
 
       <section class="summary-grid" aria-label="Damage summary">

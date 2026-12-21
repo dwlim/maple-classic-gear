@@ -6,12 +6,22 @@ const statKeys = ["STR", "DEX", "INT", "LUK", "WATK", "MATK"];
 const osmsKeys = { STR: "incSTR", DEX: "incDEX", INT: "incINT", LUK: "incLUK", WATK: "incWAT", MATK: "incMAD" };
 const packedSlots = ["Head", "Earring", "Top", "Bottom", "Overall", "Cape", "Glove", "Shoes", "Weapon", "Shield", "Pet Equip"];
 
-const weaponCoefficients = {
-  "1H Sword": 4.0, "2H Sword": 4.6,
-  "1H Axe": 4.4, "2H Axe": 4.8,
-  "1H Blunt Weapon": 4.4, "2H Blunt Weapon": 4.8,
-  Spear: 5.0, Polearm: 5.0,
-  Bow: 3.4, Crossbow: 3.6, Claw: 3.6, Dagger: 4.0,
+// MeowDB's damage formula uses the weapon action multiplier. Split weapons
+// display the lowest possible action at the minimum and the highest at the
+// maximum (for example, a polearm is 1.5x stabbing and 3.5x swinging).
+const weaponActions = {
+  "1H Sword": { min: 2.0, max: 2.0 },
+  "2H Sword": { min: 2.5, max: 2.5 },
+  "1H Axe": { min: 1.4, max: 2.6 },
+  "2H Axe": { min: 2.0, max: 3.0 },
+  "1H Blunt Weapon": { min: 1.4, max: 2.6 },
+  "2H Blunt Weapon": { min: 2.0, max: 3.0 },
+  Spear: { min: 1.5, max: 3.5 },
+  Polearm: { min: 1.5, max: 3.5 },
+  Dagger: { min: 1.0, max: 2.0 },
+  Bow: { min: 2.5, max: 2.5 },
+  Crossbow: { min: 2.7, max: 2.7 },
+  Claw: { min: 2.5, max: 2.5 },
 };
 
 const profiles = {
@@ -237,17 +247,35 @@ function damageRange() {
   const primary = number(primaryInput.value) + loadout[profile.primary];
   const secondary = number(secondaryInput.value) + loadout[profile.secondary];
   const attack = number(attackInput.value, profile.defaultAttack);
-  const mastery = Math.min(100, Math.max(0, number(masteryInput.value, 60))) / 100;
-  // Classic physical damage uses a class-specific primary-stat weapon
-  // coefficient. Mastery affects only the primary-stat portion of the low end.
-  const factor = weaponCoefficients[loadout.weaponType] || profile.primaryFactor || 1;
-  const gameLow = (factor * primary * mastery + secondary) * attack / 100;
-  const gameHigh = (factor * primary + secondary) * attack / 100;
+  const masteryLevel = Math.min(10, Math.max(0, number(masteryInput.value, 10)));
+  const mastery = (masteryLevel / 10 + 0.1) * 0.7;
+
+  if (profile.attack === "MATK") {
+    // Classic magic damage: S × (INT / 2 + total magic attack).
+    const magicTotal = primary / 2 + attack;
+    const gameLow = magicTotal * (1 + primary * mastery / 125);
+    const gameHigh = magicTotal * (1 + primary / 125);
+    const skillLow = gameLow * multiplier;
+    const skillHigh = gameHigh * multiplier;
+    return {
+      game: { min: Math.max(1, Math.floor(gameLow)), max: Math.max(1, Math.floor(gameHigh)) },
+      skill: { min: Math.max(1, Math.floor(skillLow)), max: Math.max(1, Math.floor(skillHigh)) },
+    };
+  }
+
+  const action = weaponActions[loadout.weaponType] || {
+    min: profile.primaryFactor || 1,
+    max: profile.primaryFactor || 1,
+  };
+  // Physical damage: S × WATK × (base roll + (primary × weapon action
+  // multiplier + secondary) / 100). Mastery changes the low-end primary term.
+  const gameLow = attack * (0.8 + (primary * mastery * action.min + secondary) / 100);
+  const gameHigh = attack * (1.0 + (primary * action.max + secondary) / 100);
   const skillLow = gameLow * multiplier;
   const skillHigh = gameHigh * multiplier;
   return {
-    game: { min: Math.max(1, Math.floor(gameLow)), max: Math.max(1, Math.ceil(gameHigh)) },
-    skill: { min: Math.max(1, Math.floor(skillLow)), max: Math.max(1, Math.ceil(skillHigh)) },
+    game: { min: Math.max(1, Math.floor(gameLow)), max: Math.max(1, Math.floor(gameHigh)) },
+    skill: { min: Math.max(1, Math.floor(skillLow)), max: Math.max(1, Math.floor(skillHigh)) },
   };
 }
 
