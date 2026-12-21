@@ -8,19 +8,19 @@ const packedSlots = ["Head", "Earring", "Top", "Bottom", "Overall", "Cape", "Glo
 
 const profiles = {
   warrior: {
-    label: "Warrior", primary: "STR", secondary: "DEX", attack: "WATK", defaultAttack: 50,
+    label: "Warrior", primary: "STR", secondary: "DEX", attack: "WATK", defaultAttack: 50, primaryFactor: 4,
     skills: { powerStrike: ["Power Strike", 2.6], slashBlast: ["Slash Blast", 2.6] }, defaultSkill: "powerStrike"
   },
   bowman: {
-    label: "Bowman", primary: "DEX", secondary: "STR", attack: "WATK", defaultAttack: 50,
+    label: "Bowman", primary: "DEX", secondary: "STR", attack: "WATK", defaultAttack: 50, primaryFactor: 3.4,
     skills: { arrowBlow: ["Arrow Blow", 2.4], arrowBomb: ["Arrow Bomb", 2.6] }, defaultSkill: "arrowBlow"
   },
   thief: {
-    label: "Thief", primary: "LUK", secondary: "DEX", attack: "WATK", defaultAttack: 50,
+    label: "Thief", primary: "LUK", secondary: "DEX", attack: "WATK", defaultAttack: 50, primaryFactor: 3.6,
     skills: { luckySeven: ["Lucky Seven", 2.8], savageBlow: ["Savage Blow", 4.5] }, defaultSkill: "luckySeven"
   },
   mage: {
-    label: "Mage", primary: "INT", secondary: "LUK", attack: "MATK", defaultAttack: 50,
+    label: "Mage", primary: "INT", secondary: "LUK", attack: "MATK", defaultAttack: 50, primaryFactor: 1,
     skills: { magicClaw: ["Magic Claw", 2], holyArrow: ["Holy Arrow", 2.6], fireArrow: ["Fire Arrow", 2.6], coldBeam: ["Cold Beam", 2.6] }, defaultSkill: "magicClaw"
   }
 };
@@ -212,8 +212,11 @@ function damageRange() {
   const secondary = number(secondaryInput.value) + loadout[profile.secondary];
   const attack = number(attackInput.value, profile.defaultAttack);
   const mastery = Math.min(100, Math.max(0, number(masteryInput.value, 60))) / 100;
-  const low = ((primary * mastery + secondary) * attack / 100) * multiplier;
-  const high = ((primary + secondary) * attack / 100) * multiplier;
+  // Classic physical damage uses a class-specific primary-stat weapon
+  // coefficient. Mastery affects only the primary-stat portion of the low end.
+  const factor = profile.primaryFactor || 1;
+  const low = ((factor * primary * mastery + secondary) * attack / 100) * multiplier;
+  const high = ((factor * primary + secondary) * attack / 100) * multiplier;
   return { min: Math.max(1, Math.floor(low)), max: Math.max(1, Math.ceil(high)) };
 }
 
