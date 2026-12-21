@@ -302,6 +302,12 @@ function damageRange() {
   };
 }
 
+function isExcludedMonster(monster) {
+  const id = number(monster.id);
+  // OSMS marks bosses directly; the 900xxx/910xxx records are seasonal or test/event entries.
+  return monster.is_boss === true || (id >= 900000 && id < 920000) || id >= 9990000;
+}
+
 function monsterStats(monster) {
   const stats = monster.stats || {};
   return {
@@ -351,7 +357,7 @@ function render() {
   const range = damageRange();
   $("gameDamageRange").textContent = `${range.game.min.toLocaleString()}–${range.game.max.toLocaleString()}`;
   $("damageRange").textContent = `${range.skill.min.toLocaleString()}–${range.skill.max.toLocaleString()}`;
-  $("monsterCount").textContent = `${visible.length.toLocaleString()} monsters shown · sorted by EXP per conservative attack`;
+  $("monsterCount").textContent = `${visible.length.toLocaleString()} regular monsters shown · sorted by EXP per conservative attack`;
 }
 
 async function loadMonsters() {
@@ -360,10 +366,10 @@ async function loadMonsters() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     const list = Array.isArray(data) ? data : (data.monsters || data.data || []);
-    monsters = list.filter((monster) => number(monster.hp) > 0).sort((a, b) => number(a.level) - number(b.level) || String(a.name).localeCompare(String(b.name)));
+    monsters = list.filter((monster) => number(monster.hp) > 0 && !isExcludedMonster(monster)).sort((a, b) => number(a.level) - number(b.level) || String(a.name).localeCompare(String(b.name)));
     render();
   } catch (error) {
-    $("monsterRows").innerHTML = `<tr><td colspan="6" class="empty empty-error">Monster data could not be loaded. Refresh to try again.</td></tr>`;
+    $("monsterRows").innerHTML = `<tr><td colspan="8" class="empty empty-error">Monster data could not be loaded. Refresh to try again.</td></tr>`;
     $("monsterCount").textContent = error.message;
   }
 }
