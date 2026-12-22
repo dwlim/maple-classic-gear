@@ -202,7 +202,7 @@ function updateSkillOptions() {
   updateActionControl();
   attackInput.value = number(attackInput.value, profile.defaultAttack) || profile.defaultAttack;
   $("attackLabel").textContent = profile.attack === "MATK" ? "Magic attack from gear" : "Weapon attack from gear";
-  $("bonusAttackLabel").textContent = profile.attack === "MATK" ? "Bonus MATK (potions)" : "Bonus WATK (pots/rage)";
+  $("bonusAttackLabel").textContent = profile.attack === "MATK" ? "Magic Attack Power (potions)" : "Attack Power (pots/rage)";
   attackInput.dataset.stat = profile.attack;
   updateInputs();
   render();
