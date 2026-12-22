@@ -35,7 +35,7 @@ const profiles = {
   },
   thief: {
     label: "Thief", primary: "LUK", secondary: "DEX", attack: "WATK", defaultAttack: 50, primaryFactor: 3.6,
-    skills: { luckySeven: ["Lucky Seven", 2.8], savageBlow: ["Savage Blow", 4.5] }, defaultSkill: "luckySeven"
+    skills: { luckySeven: ["Lucky Seven", 1.4], savageBlow: ["Savage Blow", 4.5] }, defaultSkill: "luckySeven"
   },
   mage: {
     label: "Mage", primary: "INT", secondary: "LUK", attack: "MATK", defaultAttack: 50, primaryFactor: 1,
@@ -261,19 +261,21 @@ function updateInputs() {
 function damageRange() {
   const profile = profiles[classInput.value];
   const [, multiplier] = profile.skills[skillInput.value] || ["", 1];
+  const skillHits = classInput.value === "thief" && skillInput.value === "luckySeven" ? 2 : 1;
   const primary = number(primaryInput.value) + loadout[profile.primary];
   const secondary = number(secondaryInput.value) + loadout[profile.secondary];
-  const attack = number(attackInput.value, profile.defaultAttack) + Math.max(0, number(bonusAttackInput.value));
+  const attack = number(attackInput.value, profile.defaultAttack);
+  const attackPower = Math.max(0, number(bonusAttackInput.value));
   const masteryLevel = Math.min(10, Math.max(0, number(masteryInput.value, 10)));
   const mastery = (masteryLevel / 10 + 0.1) * 0.7;
 
   if (profile.attack === "MATK") {
-    // Classic magic damage: S × (INT / 2 + total magic attack).
-    const magicTotal = primary / 2 + attack;
+    // MeowDB: MagicTotal = floor(INT / 2) + equipment/scroll/buff MATK.
+    const magicTotal = Math.floor(primary / 2) + attack + attackPower;
     const gameLow = magicTotal * (1 + primary * mastery / 125);
     const gameHigh = magicTotal * (1 + primary / 125);
-    const skillLow = gameLow * multiplier;
-    const skillHigh = gameHigh * multiplier;
+    const skillLow = gameLow * multiplier * skillHits;
+    const skillHigh = gameHigh * multiplier * skillHits;
     return {
       game: { min: Math.max(1, Math.floor(gameLow)), max: Math.max(1, Math.floor(gameHigh)) },
       skill: { min: Math.max(1, Math.floor(skillLow)), max: Math.max(1, Math.floor(skillHigh)) },
@@ -281,8 +283,11 @@ function damageRange() {
   }
 
   const action = weaponActions[loadout.weaponType];
-  const minMultiplier = action ? Math.min(action.swing, action.stab) : (profile.primaryFactor || 1);
-  const maxMultiplier = action ? Math.max(action.swing, action.stab) : (profile.primaryFactor || 1);
+  const luckySeven = classInput.value === "thief" && skillInput.value === "luckySeven";
+  // Lucky Seven uses its fixed projectile multiplier and mastery term.
+  const physicalMastery = luckySeven ? 0.5 : mastery;
+  const minMultiplier = luckySeven ? 3.0 : action ? Math.min(action.swing, action.stab) : (profile.primaryFactor || 1);
+  const maxMultiplier = luckySeven ? 3.0 : action ? Math.max(action.swing, action.stab) : (profile.primaryFactor || 1);
   const warriorSkill = classInput.value === "warrior" && ["powerStrike", "slashBlast"].includes(skillInput.value);
   // Warrior Power Strike and Slash Blast use one physical animation at a time.
   // Default to the stronger action, while allowing the user to choose swing or
@@ -294,10 +299,13 @@ function damageRange() {
   const highAction = selectedMultiplier ?? maxMultiplier;
   // Physical damage: S × WATK × (base roll + (primary × weapon action
   // multiplier + secondary) / 100). Mastery changes the low-end primary term.
-  const gameLow = attack * (0.8 + (primary * mastery * lowAction + secondary) / 100);
-  const gameHigh = attack * (1.0 + (primary * highAction + secondary) / 100);
-  const skillLow = gameLow * multiplier;
-  const skillHigh = gameHigh * multiplier;
+  // MeowDB physical formula:
+  // WATK × (base roll + (Primary × WeaponMult + Secondary) / 100 + AP / 50).
+  const attackPowerTerm = attackPower / 50;
+  const gameLow = attack * (0.8 + (primary * physicalMastery * lowAction + secondary) / 100 + attackPowerTerm);
+  const gameHigh = attack * (1.0 + (primary * highAction + secondary) / 100 + attackPowerTerm);
+  const skillLow = gameLow * multiplier * skillHits;
+  const skillHigh = gameHigh * multiplier * skillHits;
   return {
     game: { min: Math.max(1, Math.floor(gameLow)), max: Math.max(1, Math.floor(gameHigh)) },
     skill: { min: Math.max(1, Math.floor(skillLow)), max: Math.max(1, Math.floor(skillHigh)) },
