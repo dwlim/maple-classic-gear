@@ -38,13 +38,14 @@
             <option value="swing">Swing</option>
             <option value="stab">Stab</option>
           </select></label>
-          <label><span id="attackLabel">Weapon attack</span><input id="attackInput" type="number" min="1" value="50" /></label>
+          <label><span id="attackLabel">Weapon attack from gear</span><input id="attackInput" type="number" min="1" value="50" /></label>
+           <label><span id="bonusAttackLabel">Bonus WATK (pots/rage)</span><input id="bonusAttackInput" type="number" min="0" value="0" /></label>
         </div>
         <div class="loadout-row">
           <span id="loadoutStatus">No saved loadout found.</span>
           <button class="secondary" id="refreshLoadout" type="button">Reload gear bonuses</button>
         </div>
-        <p class="model-note" id="statPlan">Level points are automatically optimized around your equipped item requirements. You can still override the suggested stats manually. Damage uses the Classic weapon-action, mastery, and skill formulas. Warrior Power Strike and Slash Blast default to the stronger swing or stab action; choose the animation when needed. Monster defense is applied to hit estimates using the Classic defense multiplier.</p>
+        <p class="model-note" id="statPlan">Level points are automatically optimized around your equipped item requirements. You can still override the suggested stats manually. Add potion or Rage WATK/MATK separately from the gear attack value. Damage uses the Classic weapon-action, mastery, and skill formulas. Warrior Power Strike and Slash Blast default to the stronger swing or stab action; choose the animation when needed. Monster defense is applied to hit estimates using the Classic defense multiplier.</p>
       </section>
 
       <section class="summary-grid" aria-label="Damage summary">

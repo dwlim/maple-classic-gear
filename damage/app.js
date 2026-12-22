@@ -51,6 +51,7 @@ const primaryInput = $("primaryInput");
 const secondaryInput = $("secondaryInput");
 const masteryInput = $("masteryInput");
 const attackInput = $("attackInput");
+const bonusAttackInput = $("bonusAttackInput");
 const actionInput = $("actionInput");
 const actionControl = $("actionControl");
 const searchInput = $("monsterSearch");
@@ -200,7 +201,8 @@ function updateSkillOptions() {
   skillInput.value = profile.defaultSkill;
   updateActionControl();
   attackInput.value = number(attackInput.value, profile.defaultAttack) || profile.defaultAttack;
-  $("attackLabel").textContent = profile.attack === "MATK" ? "Magic attack" : "Weapon attack";
+  $("attackLabel").textContent = profile.attack === "MATK" ? "Magic attack from gear" : "Weapon attack from gear";
+  $("bonusAttackLabel").textContent = profile.attack === "MATK" ? "Bonus MATK (potions)" : "Bonus WATK (pots/rage)";
   attackInput.dataset.stat = profile.attack;
   updateInputs();
   render();
@@ -261,7 +263,7 @@ function damageRange() {
   const [, multiplier] = profile.skills[skillInput.value] || ["", 1];
   const primary = number(primaryInput.value) + loadout[profile.primary];
   const secondary = number(secondaryInput.value) + loadout[profile.secondary];
-  const attack = number(attackInput.value, profile.defaultAttack);
+  const attack = number(attackInput.value, profile.defaultAttack) + Math.max(0, number(bonusAttackInput.value));
   const masteryLevel = Math.min(10, Math.max(0, number(masteryInput.value, 10)));
   const mastery = (masteryLevel / 10 + 0.1) * 0.7;
 
@@ -374,7 +376,7 @@ async function loadMonsters() {
   }
 }
 
-[classInput, skillInput, levelInput, primaryInput, secondaryInput, masteryInput, attackInput, actionInput].forEach((input) => {
+[classInput, skillInput, levelInput, primaryInput, secondaryInput, masteryInput, attackInput, bonusAttackInput, actionInput].forEach((input) => {
   input.addEventListener("input", () => {
     if (![classInput, skillInput].includes(input)) input.dataset.edited = "true";
     if (input === levelInput) {
